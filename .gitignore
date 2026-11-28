@@ -7,3 +7,9 @@ apps/api/uploads/*
 *.log
 .DS_Store
 coverage
+.env.local
+*.local
+# Edge Function compilée (npm run build:edge)
+supabase/functions/api/index.js
+supabase/.temp
+supabase/.branches

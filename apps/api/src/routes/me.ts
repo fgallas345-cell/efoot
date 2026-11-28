@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { App } from '../http';
 import { z } from 'zod';
 import { playerStats, type DashboardDTO, type HomeDTO, type UserStatsDTO } from '@efoot/engine';
 import { requireUser } from '../auth';
@@ -7,7 +7,7 @@ import { notFound } from '../errors';
 import { loadData, standingsFor } from '../services/competition';
 import { MATCH_SELECT, readableBy, toCompetition, toMatch, toStandingMatch, type CompRow, type MatchRow } from '../services/mappers';
 
-export async function meRoutes(app: FastifyInstance) {
+export async function meRoutes(app: App) {
   /** Accueil participant : prochain match, derniers résultats, positions. */
   app.get('/api/me/home', async (req): Promise<HomeDTO> => {
     const u = await requireUser(req);

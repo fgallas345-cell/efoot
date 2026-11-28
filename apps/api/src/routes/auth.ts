@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import type { FastifyInstance } from 'fastify';
+import type { App } from '../http';
 import { z } from 'zod';
 import { normalizePhone, type LoginResponse, type UserDTO } from '@efoot/engine';
 import { getUser, rateLimit, requireUser, signSession, type AuthUser } from '../auth';
@@ -15,7 +15,7 @@ async function toUserDTO(u: AuthUser): Promise<UserDTO> {
 const pinSchema = z.string().regex(/^\d{4,6}$/, 'Le code doit contenir 4 à 6 chiffres');
 const pinUntil = () => Date.now() + env.pinSessionHours * 3600_000;
 
-export async function authRoutes(app: FastifyInstance) {
+export async function authRoutes(app: App) {
   /**
    * login(phone) : crée ou retrouve le compte, relie les participations du numéro, ouvre la session.
    * Pas de code SMS : lecture seule tant que le PIN organisateur n'est pas saisi.
@@ -38,7 +38,7 @@ export async function authRoutes(app: FastifyInstance) {
         user = await one(c, 'insert into users(phone, pseudo) values ($1, $2) returning id, pseudo, pin_hash', [phone, pseudo]);
       }
       await c.query('update participants set user_id = $1 where phone = $2 and user_id is null', [user!.id, phone]);
-      const token = signSession(user!.id);
+      const token = await signSession(user!.id);
       const dto = await toUserDTO({ id: user!.id, pseudo: user!.pseudo, phone, hasPin: !!user!.pin_hash, pinOk: false });
       return { token, user: dto };
     });
@@ -67,7 +67,7 @@ export async function authRoutes(app: FastifyInstance) {
     }
     await pool.query('update users set pin_hash = $2 where id = $1', [u.id, await bcrypt.hash(body.pin, 10)]);
     const until = pinUntil();
-    return { token: signSession(u.id, until), user: await toUserDTO({ ...u, hasPin: true, pinOk: true }) };
+    return { token: await signSession(u.id, until), user: await toUserDTO({ ...u, hasPin: true, pinOk: true }) };
   });
 
   /** Déverrouillage des actions d'organisateur. */
@@ -78,13 +78,13 @@ export async function authRoutes(app: FastifyInstance) {
     const row = await one<{ pin_hash: string | null }>(pool, 'select pin_hash from users where id = $1', [u.id]);
     if (!row?.pin_hash) throw badRequest('Aucun code défini', 'pin_setup_required');
     if (!(await bcrypt.compare(body.pin, row.pin_hash))) throw forbidden('Code incorrect', 'pin_invalid');
-    return { token: signSession(u.id, pinUntil()), user: await toUserDTO({ ...u, pinOk: true }) };
+    return { token: await signSession(u.id, pinUntil()), user: await toUserDTO({ ...u, pinOk: true }) };
   });
 
   /** Verrouille de nouveau (le jeton redevient en lecture seule). */
   app.post('/api/auth/pin/lock', async (req) => {
     const u = await requireUser(req);
-    return { token: signSession(u.id), user: await toUserDTO({ ...u, pinOk: false }) };
+    return { token: await signSession(u.id), user: await toUserDTO({ ...u, pinOk: false }) };
   });
 
   /** RGPD : suppression du compte, les résultats restent sous « Joueur supprimé ». */

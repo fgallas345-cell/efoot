@@ -27,7 +27,7 @@ import {
   type ResultInput,
   type StandingsTableDTO,
 } from '@efoot/engine';
-import type pg from 'pg';
+import type { DbClient } from '../db';
 import { one, pool, q, type Db } from '../db';
 import { badRequest, forbidden, needsConfirmation, notFound } from '../errors';
 import type { AuthUser } from '../auth';
@@ -202,7 +202,7 @@ interface SyncResult {
  * fin de phase, qualifiés, tours suivants du tableau, programmation.
  * Un changement qui invaliderait des matchs déjà joués exige `force`.
  */
-export async function syncCompetition(c: pg.PoolClient, comp: CompRow, force: boolean): Promise<SyncResult> {
+export async function syncCompetition(c: DbClient, comp: CompRow, force: boolean): Promise<SyncResult> {
   const created: string[] = [];
   for (let iter = 0; iter < 12; iter++) {
     const data = await loadData(c, comp);
@@ -352,7 +352,7 @@ export function fmtDate(iso: string, comp: CompRow): string {
 
 // ---------------------------------------------------------------- tirage
 
-export async function generateDraw(c: pg.PoolClient, comp: CompRow, seedInput?: string): Promise<Plan> {
+export async function generateDraw(c: DbClient, comp: CompRow, seedInput?: string): Promise<Plan> {
   if (comp.status !== 'draft') throw badRequest('Le tirage est déjà publié : il ne peut plus être refait.');
   const participants = await q<ParticipantRow>(c, 'select * from participants where competition_id = $1 order by position, created_at', [comp.id]);
   const settings = readSettings(comp.settings);
@@ -368,7 +368,7 @@ export async function generateDraw(c: pg.PoolClient, comp: CompRow, seedInput?: 
   return plan;
 }
 
-export async function publishDraw(c: pg.PoolClient, comp: CompRow, user: AuthUser, after: After): Promise<void> {
+export async function publishDraw(c: DbClient, comp: CompRow, user: AuthUser, after: After): Promise<void> {
   if (comp.status !== 'draft') throw badRequest('Déjà publié.');
   const plan = comp.draw_preview as Plan | null;
   if (!plan) throw badRequest('Générez d’abord le tirage.');
@@ -413,13 +413,13 @@ export async function publishDraw(c: pg.PoolClient, comp: CompRow, user: AuthUse
       url: `/c/${comp.slug}`,
     });
     await notifyCreated(pool, comp, res.created);
-    emitCompetition(comp.id, 'published');
+    await emitCompetition(comp.id, 'published');
   });
 }
 
 // ---------------------------------------------------------------- résultats
 
-async function loadMatchForWrite(c: pg.PoolClient, matchId: string, user: AuthUser | null) {
+async function loadMatchForWrite(c: DbClient, matchId: string, user: AuthUser | null) {
   const m = await one<MatchRow>(c, `${MATCH_SELECT} where m.id = $1`, [matchId]);
   if (!m) throw notFound('Match introuvable');
   const comp = await loadCompetition(c, m.competition_id, true);
@@ -442,7 +442,7 @@ const nonNeg = (n: number | null | undefined, label: string) => {
   return n;
 };
 
-export async function enterResult(c: pg.PoolClient, matchId: string, input: ResultInput, user: AuthUser, after: After) {
+export async function enterResult(c: DbClient, matchId: string, input: ResultInput, user: AuthUser, after: After) {
   const { m, comp } = await loadMatchForWrite(c, matchId, user);
   if (!m.home_id || !m.away_id) throw badRequest('Les deux joueurs ne sont pas encore connus.');
   if (m.status === 'cancelled') throw badRequest('Match annulé.');
@@ -489,7 +489,7 @@ export async function enterResult(c: pg.PoolClient, matchId: string, input: Resu
 }
 
 export async function applyForfeit(
-  c: pg.PoolClient,
+  c: DbClient,
   matchId: string,
   type: 'home' | 'away' | 'double',
   user: AuthUser | null,
@@ -514,7 +514,7 @@ export async function applyForfeit(
   await afterResultChange(c, comp, m, force, after, `${m.home_name} – ${m.away_name} : ${label}`);
 }
 
-async function afterResultChange(c: pg.PoolClient, comp: CompRow, m: MatchRow, force: boolean, after: After, summary: string) {
+async function afterResultChange(c: DbClient, comp: CompRow, m: MatchRow, force: boolean, after: After, summary: string) {
   const res = await syncCompetition(c, comp, force);
   // Qualification / élimination
   const data = await loadData(c, comp);
@@ -542,11 +542,11 @@ async function afterResultChange(c: pg.PoolClient, comp: CompRow, m: MatchRow, f
       }
     }
     await notifyCreated(pool, comp, res.created);
-    emitCompetition(comp.id, 'result');
+    await emitCompetition(comp.id, 'result');
   });
 }
 
-export async function undoLast(c: pg.PoolClient, compIdOrMatch: { competitionId?: string; matchId?: string }, user: AuthUser, force: boolean, after: After) {
+export async function undoLast(c: DbClient, compIdOrMatch: { competitionId?: string; matchId?: string }, user: AuthUser, force: boolean, after: After) {
   const entry = await one<{ id: number; entity_id: string; before: MatchSnapshot; competition_id: string; action: string }>(
     c,
     compIdOrMatch.matchId
@@ -575,7 +575,7 @@ export async function undoLast(c: pg.PoolClient, compIdOrMatch: { competitionId?
 
 // ---------------------------------------------------------------- programmation manuelle
 
-export async function rescheduleMatch(c: pg.PoolClient, matchId: string, at: string, user: AuthUser, after: After) {
+export async function rescheduleMatch(c: DbClient, matchId: string, at: string, user: AuthUser, after: After) {
   const { m, comp } = await loadMatchForWrite(c, matchId, user);
   if (isFinished(m.status)) throw badRequest('Match déjà joué.');
   const t = Date.parse(at);
@@ -608,7 +608,7 @@ export async function rescheduleMatch(c: pg.PoolClient, matchId: string, at: str
       body: `${m.home_name} – ${m.away_name} : ${fmtDate(new Date(t).toISOString(), comp)}`,
       url: `/m/${m.id}`,
     });
-    emitCompetition(comp.id, 'reschedule');
+    await emitCompetition(comp.id, 'reschedule');
   });
   return { conflicts };
 }
@@ -642,7 +642,7 @@ export async function suggestSlots(db: Db, matchId: string, count = 4): Promise<
 
 // ---------------------------------------------------------------- participants en cours de compétition
 
-export async function withdrawParticipant(c: pg.PoolClient, comp: CompRow, participantId: string, user: AuthUser, force: boolean, after: After) {
+export async function withdrawParticipant(c: DbClient, comp: CompRow, participantId: string, user: AuthUser, force: boolean, after: After) {
   const p = await one<ParticipantRow>(c, 'select * from participants where id = $1 and competition_id = $2', [participantId, comp.id]);
   if (!p) throw notFound('Participant introuvable');
   if (p.status === 'withdrawn') throw badRequest('Déjà retiré.');
@@ -674,7 +674,7 @@ export async function withdrawParticipant(c: pg.PoolClient, comp: CompRow, parti
 
 // ---------------------------------------------------------------- clôture
 
-export async function closeCompetition(c: pg.PoolClient, comp: CompRow, user: AuthUser, force: boolean, after: After) {
+export async function closeCompetition(c: DbClient, comp: CompRow, user: AuthUser, force: boolean, after: After) {
   if (comp.status !== 'published') throw badRequest('La compétition n’est pas en cours.');
   const data = await loadData(c, comp);
   const allDone = data.phases.every((p) => p.status === 'done');
@@ -714,6 +714,6 @@ export async function closeCompetition(c: pg.PoolClient, comp: CompRow, user: Au
       body: champName ? `🏆 Champion : ${champName}` : 'Consultez le palmarès.',
       url: `/c/${comp.slug}`,
     });
-    emitCompetition(comp.id, 'closed');
+    await emitCompetition(comp.id, 'closed');
   });
 }

@@ -126,7 +126,7 @@ export async function runCron(now = Date.now()): Promise<void> {
     }
   }
 
-  touched.forEach((id) => emitCompetition(id, 'cron'));
+  await Promise.all([...touched].map((id) => emitCompetition(id, 'cron')));
 }
 
 let running = false;

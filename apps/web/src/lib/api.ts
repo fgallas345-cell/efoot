@@ -62,9 +62,16 @@ export const tokenStore = {
   },
 };
 
+/**
+ * Adresse de l'API.
+ * - Développement : vide → `/api/...` sur le serveur Vite (proxy vers l'API Node locale).
+ * - Production : `https://<projet>.supabase.co/functions/v1` (Edge Function `api`).
+ */
+export const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const token = tokenStore.get();
-  const res = await fetch(url, {
+  const res = await fetch(API_BASE + url, {
     method,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),

@@ -9,11 +9,19 @@ import { emitUser } from './realtime';
  */
 
 let vapidPublicKey: string | null = null;
+let initPromise: Promise<void> | null = null;
 
-export async function initPush(): Promise<void> {
-  let keys = process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
-    ? { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY }
-    : null;
+/** Initialisation paresseuse (une fois par instance, Node ou Edge Function). */
+export function initPush(): Promise<void> {
+  initPromise ??= loadKeys().catch((e) => {
+    initPromise = null;
+    console.warn('web push disabled', (e as Error).message);
+  });
+  return initPromise;
+}
+
+async function loadKeys(): Promise<void> {
+  let keys = env.vapidPublicKey && env.vapidPrivateKey ? { publicKey: env.vapidPublicKey, privateKey: env.vapidPrivateKey } : null;
   if (!keys) {
     const row = await one<{ value: { publicKey: string; privateKey: string } }>(pool, "select value from app_config where key = 'vapid'");
     keys = row?.value ?? null;
@@ -26,7 +34,8 @@ export async function initPush(): Promise<void> {
   vapidPublicKey = keys.publicKey;
 }
 
-export function getVapidPublicKey(): string | null {
+export async function getVapidPublicKey(): Promise<string | null> {
+  await initPush();
   return vapidPublicKey;
 }
 
@@ -45,7 +54,8 @@ export async function notify(userIds: (string | null | undefined)[], n: Notifica
      select unnest($1::uuid[]), $2, $3, $4, $5`,
     [ids, n.type, n.title, n.body ?? '', n.url ?? null],
   );
-  ids.forEach(emitUser);
+  await Promise.all(ids.map(emitUser));
+  await initPush();
   if (!vapidPublicKey) return;
   const subs = await q<{ id: string; endpoint: string; p256dh: string; auth: string }>(
     pool,

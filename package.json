@@ -12,10 +12,12 @@
     "db:reset": "docker compose down -v && docker compose up -d db",
     "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w @efoot/api\" \"npm run dev -w @efoot/web\"",
     "build": "npm run build -w @efoot/web",
-    "start": "npm run start -w @efoot/api",
     "test": "npm run test -w @efoot/engine",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "seed": "npm run seed -w @efoot/api"
+    "seed": "npm run seed -w @efoot/api",
+    "build:edge": "node apps/api/scripts/build-edge.mjs",
+    "deploy:db": "supabase db push",
+    "deploy:api": "npm run build:edge && supabase functions deploy api --no-verify-jwt"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

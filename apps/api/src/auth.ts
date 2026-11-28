@@ -1,5 +1,5 @@
-import jwt from 'jsonwebtoken';
-import type { FastifyRequest } from 'fastify';
+import { SignJWT, jwtVerify } from 'jose';
+import type { Req } from './http';
 import { env } from './env';
 import { one, pool } from './db';
 import { forbidden, tooMany, unauthorized } from './errors';
@@ -7,7 +7,8 @@ import { forbidden, tooMany, unauthorized } from './errors';
 /**
  * Session : JWT signé, valable 90 jours.
  * `pin_until` : déverrouillage organisateur (PIN) valable quelques heures.
- * Avec Supabase, ce rôle sera tenu par une Edge Function `login` qui émet un JWT Supabase.
+ * Le jeton est propre à l'app (pas Supabase Auth) : l'Edge Function est déployée sans vérification
+ * JWT par Supabase (`verify_jwt = false`) et vérifie elle-même ce jeton.
  */
 export interface SessionClaims {
   sub: string;
@@ -22,32 +23,40 @@ export interface AuthUser {
   pinOk: boolean;
 }
 
-export function signSession(userId: string, pinUntil?: number): string {
-  const claims: SessionClaims = { sub: userId };
+const key = () => new TextEncoder().encode(env.jwtSecret);
+
+export async function signSession(userId: string, pinUntil?: number): Promise<string> {
+  const claims: Record<string, unknown> = {};
   if (pinUntil) claims.pin_until = pinUntil;
-  return jwt.sign(claims, env.jwtSecret, { expiresIn: `${env.sessionDays}d` });
+  return new SignJWT(claims)
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime(`${env.sessionDays}d`)
+    .sign(key());
 }
 
-export function verifyToken(token: string): SessionClaims | null {
+export async function verifyToken(token: string): Promise<SessionClaims | null> {
   try {
-    return jwt.verify(token, env.jwtSecret) as SessionClaims;
+    const { payload } = await jwtVerify(token, key(), { algorithms: ['HS256'] });
+    return payload.sub ? { sub: payload.sub, pin_until: payload.pin_until as number | undefined } : null;
   } catch {
     return null;
   }
 }
 
-function tokenFrom(req: FastifyRequest): string | null {
+function tokenFrom(req: Req): string | null {
   const h = req.headers.authorization;
   if (h?.startsWith('Bearer ')) return h.slice(7);
   const qtok = (req.query as Record<string, string> | undefined)?.token;
   return qtok ?? null;
 }
 
-export async function getUser(req: FastifyRequest): Promise<AuthUser | null> {
+export async function getUser(req: Req): Promise<AuthUser | null> {
   const cached = (req as any)._user as AuthUser | null | undefined;
   if (cached !== undefined) return cached;
   const token = tokenFrom(req);
-  const claims = token ? verifyToken(token) : null;
+  const claims = token ? await verifyToken(token) : null;
   let user: AuthUser | null = null;
   if (claims) {
     const row = await one<{ id: string; pseudo: string; phone: string | null; pin_hash: string | null }>(
@@ -69,24 +78,32 @@ export async function getUser(req: FastifyRequest): Promise<AuthUser | null> {
   return user;
 }
 
-export async function requireUser(req: FastifyRequest): Promise<AuthUser> {
+export async function requireUser(req: Req): Promise<AuthUser> {
   const u = await getUser(req);
   if (!u) throw unauthorized();
   return u;
 }
 
 /** Utilisateur déverrouillé par son PIN : obligatoire pour toute écriture d'organisateur. */
-export async function requirePinUser(req: FastifyRequest): Promise<AuthUser> {
+export async function requirePinUser(req: Req): Promise<AuthUser> {
   const u = await requireUser(req);
   if (!u.hasPin) throw forbidden('Créez votre code organisateur pour continuer', 'pin_setup_required');
   if (!u.pinOk) throw forbidden('Saisissez votre code organisateur', 'pin_required');
   return u;
 }
 
-/** Limitation simple en mémoire (fenêtre glissante). */
+/**
+ * Limitation simple en mémoire (fenêtre glissante), par instance.
+ * Sur Supabase chaque instance de l'Edge Function a sa propre mémoire : la limite reste dissuasive.
+ */
 const buckets = new Map<string, number[]>();
+let lastSweep = 0;
 export function rateLimit(key: string, max: number, windowMs: number): void {
   const now = Date.now();
+  if (now - lastSweep > 5 * 60_000) {
+    lastSweep = now;
+    for (const [k, v] of buckets) if (v.every((t) => now - t > 15 * 60_000)) buckets.delete(k);
+  }
   const list = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
   if (list.length >= max) {
     buckets.set(key, list);
@@ -95,7 +112,3 @@ export function rateLimit(key: string, max: number, windowMs: number): void {
   list.push(now);
   buckets.set(key, list);
 }
-setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of buckets) if (v.every((t) => now - t > 15 * 60_000)) buckets.delete(k);
-}, 5 * 60_000).unref();

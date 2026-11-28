@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { App } from '../http';
 import { z } from 'zod';
 import {
   competitionStats,
@@ -61,7 +61,7 @@ async function uniqueSlug(name: string): Promise<string> {
   throw new Error('slug');
 }
 
-export async function competitionRoutes(app: FastifyInstance) {
+export async function competitionRoutes(app: App) {
   /** Mes compétitions : organisées + celles où je joue. */
   app.get('/api/competitions/mine', async (req) => {
     const u = await requireUser(req);

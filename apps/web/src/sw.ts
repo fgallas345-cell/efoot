@@ -20,15 +20,15 @@ if (import.meta.env.PROD) {
 registerRoute(
   ({ url, request }) =>
     request.method === 'GET' &&
-    url.pathname.startsWith('/api/') &&
-    !url.pathname.startsWith('/api/events') &&
+    url.pathname.includes('/api/') &&
+    !url.pathname.includes('/api/events') &&
     /\/(standings|matches|stats|competitions\/[^/]+$|me\/home|me\/matches|archives|competitions\/mine)/.test(url.pathname),
   new StaleWhileRevalidate({ cacheName: 'api-data', plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 30 * 86400 })] }),
 );
 
 // Autres lectures d'API : réseau d'abord, cache en secours
 registerRoute(
-  ({ url, request }) => request.method === 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/events'),
+  ({ url, request }) => request.method === 'GET' && url.pathname.includes('/api/') && !url.pathname.includes('/api/events'),
   new NetworkFirst({ cacheName: 'api-misc', networkTimeoutSeconds: 4, plugins: [new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 7 * 86400 })] }),
 );
 

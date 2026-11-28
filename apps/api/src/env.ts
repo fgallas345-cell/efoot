@@ -1,31 +1,38 @@
-import { config } from 'dotenv';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
+/**
+ * Configuration lue dans les variables d'environnement.
+ * - Développement (Node) : `.env` à la racine, chargé par `load-env.ts` avant ce module.
+ * - Supabase (Edge Function) : secrets du projet (`supabase secrets set …`) ; SUPABASE_URL,
+ *   SUPABASE_SERVICE_ROLE_KEY et SUPABASE_DB_URL sont fournis automatiquement par Supabase.
+ */
+const g = globalThis as any;
+const e: Record<string, string | undefined> = g.Deno?.env?.toObject?.() ?? g.process?.env ?? {};
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-export const API_ROOT = path.resolve(here, '..');
-export const REPO_ROOT = path.resolve(API_ROOT, '../..');
-
-config({ path: path.join(REPO_ROOT, '.env') });
-
-const isProd = process.env.NODE_ENV === 'production';
+const isProd = e.NODE_ENV === 'production' || !!e.SUPABASE_URL;
 
 export const env = {
   isProd,
-  port: Number(process.env.PORT ?? 3001),
-  databaseUrl: process.env.DATABASE_URL ?? 'postgres://efoot:efoot@localhost:5433/efoot',
-  jwtSecret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
+  port: Number(e.PORT ?? 3001),
+  databaseUrl: (e.DATABASE_URL ?? e.SUPABASE_DB_URL ?? 'postgres://efoot:efoot@localhost:5433/efoot') as string,
+  /** Edge Functions : peu de connexions par instance */
+  dbPoolSize: Number(e.DB_POOL_SIZE ?? (e.SUPABASE_URL ? 3 : 10)),
+  jwtSecret: (e.JWT_SECRET ?? 'dev-secret-change-me') as string,
   sessionDays: 90,
   /** Durée de validité du déverrouillage organisateur (PIN) */
-  pinSessionHours: Number(process.env.PIN_SESSION_HOURS ?? 12),
-  uploadDir: process.env.UPLOAD_DIR ?? path.join(API_ROOT, 'uploads'),
-  serveWeb: process.env.SERVE_WEB === '1',
-  webDist: path.join(REPO_ROOT, 'apps/web/dist'),
-  migrationsDir: path.join(REPO_ROOT, 'supabase/migrations'),
-  vapidSubject: process.env.VAPID_SUBJECT ?? 'mailto:admin@example.com',
-  cronEnabled: process.env.CRON !== '0',
-  defaultCountry: (process.env.DEFAULT_COUNTRY ?? 'CI') as 'CI',
+  pinSessionHours: Number(e.PIN_SESSION_HOURS ?? 12),
+  /** Développement : dossier des images ; avec Supabase : bucket Storage `uploads` */
+  uploadDir: (e.UPLOAD_DIR ?? '') as string,
+  vapidSubject: (e.VAPID_SUBJECT ?? 'mailto:admin@example.com') as string,
+  vapidPublicKey: e.VAPID_PUBLIC_KEY as string | undefined,
+  vapidPrivateKey: e.VAPID_PRIVATE_KEY as string | undefined,
+  cronEnabled: e.CRON !== '0',
+  /** Secret attendu par POST /api/cron (appelé par pg_cron sur Supabase) */
+  cronSecret: (e.CRON_SECRET ?? '') as string,
+  defaultCountry: (e.DEFAULT_COUNTRY ?? 'CI') as 'CI',
+  supabaseUrl: (e.SUPABASE_URL ?? '') as string,
+  supabaseServiceKey: (e.SUPABASE_SERVICE_ROLE_KEY ?? '') as string,
 };
+
+export const onSupabase = !!(env.supabaseUrl && env.supabaseServiceKey);
 
 if (isProd && env.jwtSecret === 'dev-secret-change-me') {
   throw new Error('JWT_SECRET doit être défini en production');

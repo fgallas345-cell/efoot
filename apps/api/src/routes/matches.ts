@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { App } from '../http';
 import { z } from 'zod';
 import {
   allTies,
@@ -34,7 +34,7 @@ const resultSchema = z.object({
   force: z.boolean().optional(),
 });
 
-export async function matchRoutes(app: FastifyInstance) {
+export async function matchRoutes(app: App) {
   app.get('/api/matches/:id', async (req): Promise<MatchDetailDTO> => {
     const user = await getUser(req);
     const m = await one<MatchRow>(pool, `${MATCH_SELECT} where m.id = $1`, [(req.params as any).id]);

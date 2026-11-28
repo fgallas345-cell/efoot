@@ -2,9 +2,11 @@
 
 L'organisateur crée la compétition, inscrit les joueurs par numéro de téléphone, fixe les règles et les horaires. L'app fait le tirage et le calendrier, puis tient à jour les classements, le tableau et les statistiques à chaque résultat saisi. Les participants se connectent avec leur seul numéro pour consulter.
 
+**Production : React (Vercel) + Supabase uniquement.** La PWA est servie par Vercel ; l'API est une Edge Function Supabase (`api`), la base est le PostgreSQL de Supabase, le temps réel passe par Supabase Realtime, les images par Supabase Storage et les tâches planifiées par pg_cron. Voir [Déploiement](#déploiement-vercel--supabase).
+
 ## Démarrage (développement)
 
-Prérequis : Node 20+ et Docker Desktop.
+Prérequis : Node 20+ et Docker Desktop (base PostgreSQL locale). Le même code d'API tourne en local sous Node et en production dans l'Edge Function.
 
 ```bash
 npm install
@@ -26,7 +28,9 @@ Autres commandes :
 | `npm test` | Tests du moteur (tirage, calendrier, classements, tableau) |
 | `npm run typecheck` | Vérification TypeScript de tout le dépôt |
 | `npm run db:reset` | Base de données vidée |
-| `docker compose --profile full up --build` | Application complète (API + PWA compilée) sur http://localhost:3001 |
+| `npm run build:edge` | Compile l'API en un seul fichier pour l'Edge Function (`supabase/functions/api/index.js`) |
+| `npm run deploy:db` | Applique les migrations sur le projet Supabase relié |
+| `npm run deploy:api` | Compile et déploie l'Edge Function `api` |
 
 ## Organisation
 
@@ -34,11 +38,13 @@ Autres commandes :
 packages/engine/   Moteurs purs, sans dépendance Node : tirage à graine, appariements (cercle, groupes, tableau avec exempts),
                    planification (créneaux, intervalle, max/jour, simultanéité), classements et départages, stats, téléphones (E.164),
                    paramètres (schéma Zod), types partagés client/serveur.
-apps/api/          API de développement Fastify + PostgreSQL : sessions, PIN organisateur, opérations serveur (§9.1), temps réel SSE,
-                   Web Push, tâches planifiées (rappels, attente de résultat, forfaits automatiques), journal.
+apps/api/          API (routes sur Request/Response standard, pilote postgres.js) : sessions, PIN organisateur, opérations serveur
+                   (§9.1), Web Push, tâches planifiées, journal. Deux points d'entrée : src/server.ts (Node, développement :
+                   SSE, images sur disque, cron interne) et src/edge.ts (Edge Function Supabase, compilée par build:edge).
 apps/web/          PWA React 19 + Vite + Tailwind 4 : installable, hors ligne (cache IndexedDB + service worker), file d'envoi
                    des résultats hors ligne, notifications push, partage WhatsApp en image.
-supabase/migrations/  Schéma SQL (compatible Supabase) + politiques RLS prêtes pour la migration.
+supabase/migrations/  Schéma SQL ; fichiers « @supabase-only » : sécurité (RLS, bucket Storage) et planification pg_cron.
+supabase/config.toml  Edge Function `api` (vérification JWT Supabase désactivée : l'app vérifie son propre jeton).
 ```
 
 ## Choix faits par rapport au cahier des charges
@@ -59,20 +65,56 @@ supabase/migrations/  Schéma SQL (compatible Supabase) + politiques RLS prêtes
 - **Invitation WhatsApp en V1.** Le lien d'invitation est disponible dès la première version, car sans lui les joueurs n'ouvrent jamais l'app et ne reçoivent donc pas de push.
 - **Fonctions de V2 déjà incluses** parce qu'elles coûtaient peu : format championnat puis play-offs, têtes de série, duplication de saison, retraits de points.
 
-## Passage à Supabase
+## Déploiement (Vercel + Supabase)
 
-La logique métier est dans `@efoot/engine` (TypeScript pur, importable tel quel dans les Edge Functions Deno). Les étapes :
+Prérequis : un projet Supabase, un compte Vercel relié au dépôt GitHub, et la [CLI Supabase](https://supabase.com/docs/guides/local-development/cli/getting-started) (`scoop install supabase` sous Windows, `brew install supabase/tap/supabase` sous macOS).
 
-1. `supabase db push` : les migrations de `supabase/migrations/` s'appliquent, y compris `..._rls.sql`, ignorée par l'API de développement.
-2. Réécrire chaque route de `apps/api/src/routes/*` en Edge Function. Les noms suivent le §9.1 : `login`, `generateDraw`, `publishDraw`, `enterResult`, `applyForfeit`… Le code de `apps/api/src/services/competition.ts` se transpose presque tel quel.
-3. `login` : une Edge Function qui crée ou retrouve l'utilisateur par numéro, puis émet une session Supabase.
-4. Côté PWA, seuls deux fichiers changent :
-   - `apps/web/src/lib/api.ts` (lectures via PostgREST, écritures via `supabase.functions.invoke`) ;
-   - `apps/web/src/lib/realtime.ts` (`supabase.channel`).
-5. Tâches planifiées : `apps/api/src/cron.ts` devient une Edge Function appelée par `pg_cron` toutes les minutes.
+### 1. Supabase
+
+```bash
+supabase login
+supabase link --project-ref <ref>          # <ref> : identifiant du projet (URL https://<ref>.supabase.co)
+npm run deploy:db                          # schéma, sécurité (RLS), bucket « uploads », pg_cron
+supabase secrets set JWT_SECRET=<longue-clé-aléatoire> CRON_SECRET=<autre-clé-aléatoire>   DEFAULT_COUNTRY=CI VAPID_SUBJECT=mailto:<ton-adresse>
+npm run deploy:api                         # Edge Function « api »
+```
+
+Puis dans **SQL Editor**, une seule fois, pour que pg_cron sache appeler la fonction :
+
+```sql
+select vault.create_secret('https://<ref>.supabase.co/functions/v1', 'efoot_api_url');
+select vault.create_secret('<même valeur que CRON_SECRET>', 'efoot_cron_secret');
+```
+
+Vérification : `https://<ref>.supabase.co/functions/v1/api/health` doit répondre `{"ok":true,…}`.
+
+Secrets de l'Edge Function :
+
+| Secret | Valeur |
+|---|---|
+| `JWT_SECRET` | clé aléatoire longue (`openssl rand -hex 32`) — obligatoire, signe les sessions |
+| `CRON_SECRET` | autre clé aléatoire — protège `/api/cron`, identique au secret Vault `efoot_cron_secret` |
+| `DEFAULT_COUNTRY` | pays des numéros saisis sans indicatif (`CI`, `SN`…) |
+| `VAPID_SUBJECT` | `mailto:` de contact exigé par Web Push |
+| `PIN_SESSION_HOURS` | facultatif, 12 par défaut |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | facultatifs : générées et stockées en base sinon |
+| `DATABASE_URL` | facultatif : `SUPABASE_DB_URL` est fourni automatiquement |
+
+`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` et `SUPABASE_DB_URL` sont fournis par Supabase.
+
+### 2. Vercel
+
+Importer le dépôt ; `vercel.json` fixe déjà la commande de build et le dossier `apps/web/dist`. Variables d'environnement (Production) :
+
+| Variable | Valeur |
+|---|---|
+| `VITE_API_URL` | `https://<ref>.supabase.co/functions/v1` |
+| `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` |
+| `VITE_SUPABASE_ANON_KEY` | clé publique `anon` / `publishable` (jamais `service_role`) |
+
+La clé publique ne donne accès à aucune table : RLS est activé sans politique et les droits des rôles `anon`/`authenticated` sont retirés. Elle sert uniquement à s'abonner aux canaux Realtime, qui ne transportent aucune donnée (seulement « cette compétition a changé »).
 
 ## Limites connues
 
-- Le bus temps réel est en mémoire : une seule instance d'API en développement. Supabase Realtime le remplacera.
-- La limitation des tentatives de connexion est en mémoire (10 par minute et par IP).
+- La limitation des tentatives de connexion est en mémoire, par instance (10 par minute et par IP) : sur Supabase, chaque instance de l'Edge Function compte séparément.
 - Pas encore de traduction anglaise (prévue en V2 avec i18next) ni d'ELO entre amis (V2).

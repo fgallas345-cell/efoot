@@ -1,0 +1,9 @@
+# Configuration Supabase CLI (déploiement). Le projet distant est relié par `supabase link`.
+project_id = "efoot"
+
+[functions.api]
+# L'app utilise son propre jeton de session (connexion par numéro) : la vérification JWT de Supabase est désactivée,
+# l'Edge Function vérifie elle-même le jeton.
+verify_jwt = false
+# Fichier compilé par `npm run build:edge` (routes + moteur + dépendances en un seul fichier)
+entrypoint = "./functions/api/index.js"
