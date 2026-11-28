@@ -1,0 +1,9 @@
+node_modules
+dist
+dev-dist
+.env
+apps/api/uploads/*
+!apps/api/uploads/.gitkeep
+*.log
+.DS_Store
+coverage

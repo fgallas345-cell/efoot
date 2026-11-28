@@ -1,0 +1,39 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: efoot
+      POSTGRES_PASSWORD: efoot
+      POSTGRES_DB: efoot
+      TZ: UTC
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U efoot -d efoot"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Application complète (API + PWA compilée) : docker compose --profile full up --build
+  app:
+    profiles: ["full"]
+    build: .
+    environment:
+      DATABASE_URL: postgres://efoot:efoot@db:5432/efoot
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-please}
+      PORT: 3001
+      SERVE_WEB: "1"
+    ports:
+      - "3001:3001"
+    volumes:
+      - uploads:/app/apps/api/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  uploads:
