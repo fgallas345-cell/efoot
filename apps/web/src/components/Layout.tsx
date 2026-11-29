@@ -132,7 +132,7 @@ function InstallPrompt() {
       <Modal open={iosHelp} onClose={() => setIosHelp(false)} title="Sur l'iPhone" icon={Smartphone}>
         <ol className="space-y-3 text-sm">
           {[
-            [Share, <>Dans <b>Safari</b>, touche le bouton <b>Partager</b>.</>],
+            [Share, <>Touche le bouton <b>Partager</b> : en bas dans <b>Safari</b>, en haut à droite dans <b>Chrome</b>.</>],
             [SquarePlus, <>Choisis <b>« Sur l'écran d'accueil »</b> puis <b>Ajouter</b>.</>],
             [Bell, <>Ouvre eFoot Cup depuis l'écran d'accueil et active les notifications dans ton profil (iOS 16.4+).</>],
           ].map(([Icon, text], i) => {
