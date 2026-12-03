@@ -9,7 +9,7 @@ import { badRequest, forbidden } from '../errors';
 
 async function toUserDTO(u: AuthUser): Promise<UserDTO> {
   const org = await one<{ n: number }>(pool, 'select count(*)::int as n from competitions where organizer_id = $1', [u.id]);
-  return { id: u.id, phone: u.phone, pseudo: u.pseudo, hasPin: u.hasPin, pinOk: u.pinOk, isOrganizer: (org?.n ?? 0) > 0 };
+  return { id: u.id, phone: u.phone, pseudo: u.pseudo, hasPin: u.hasPin, pinOk: u.pinOk, isOrganizer: (org?.n ?? 0) > 0, isAdmin: u.isAdmin };
 }
 
 const pinSchema = z.string().regex(/^\d{4,6}$/, 'Le code doit contenir 4 à 6 chiffres');
@@ -29,17 +29,22 @@ export async function authRoutes(app: App) {
     if (!phone) throw badRequest('Numéro invalide. Vérifiez l’indicatif du pays.');
 
     return tx(async (c) => {
-      let user = await one<{ id: string; pseudo: string; pin_hash: string | null }>(c, 'select id, pseudo, pin_hash from users where phone = $1 and deleted_at is null', [phone]);
+      let user = await one<{ id: string; pseudo: string; pin_hash: string | null; is_admin: boolean; blocked_at: string | null }>(
+        c,
+        'select id, pseudo, pin_hash, is_admin, blocked_at from users where phone = $1 and deleted_at is null',
+        [phone],
+      );
+      if (user?.blocked_at) throw forbidden('Ce compte a été bloqué. Contacte l’administrateur de l’application.', 'account_blocked');
       if (!user) {
         // Numéro inscrit par un organisateur : on reprend le nom saisi par lui
         const invited = await one<{ display_name: string }>(c, 'select display_name from participants where phone = $1 order by created_at limit 1', [phone]);
         const pseudo = body.pseudo ?? invited?.display_name;
         if (!pseudo) return { needPseudo: true };
-        user = await one(c, 'insert into users(phone, pseudo) values ($1, $2) returning id, pseudo, pin_hash', [phone, pseudo]);
+        user = await one(c, 'insert into users(phone, pseudo) values ($1, $2) returning id, pseudo, pin_hash, is_admin, blocked_at', [phone, pseudo]);
       }
       await c.query('update participants set user_id = $1 where phone = $2 and user_id is null', [user!.id, phone]);
       const token = await signSession(user!.id);
-      const dto = await toUserDTO({ id: user!.id, pseudo: user!.pseudo, phone, hasPin: !!user!.pin_hash, pinOk: false });
+      const dto = await toUserDTO({ id: user!.id, pseudo: user!.pseudo, phone, hasPin: !!user!.pin_hash, pinOk: false, isAdmin: !!user!.is_admin });
       return { token, user: dto };
     });
   });

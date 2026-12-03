@@ -29,6 +29,7 @@ const Organize = lazy(() => import('./pages/Organize'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Notifications = lazy(() => import('./pages/Notifications'));
 const Privacy = lazy(() => import('./pages/Privacy'));
+const Admin = lazy(() => import('./pages/Admin'));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -86,6 +87,7 @@ createRoot(document.getElementById('root')!).render(
                   <Route path="profile" element={guard(<Profile />)} />
                   <Route path="notifications" element={guard(<Notifications />)} />
                   <Route path="privacy" element={<Privacy />} />
+                  <Route path="admin" element={guard(<Admin />)} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Route>
               </Routes>

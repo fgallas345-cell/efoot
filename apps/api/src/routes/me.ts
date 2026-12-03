@@ -11,7 +11,7 @@ export async function meRoutes(app: App) {
   /** Accueil participant : prochain match, derniers résultats, positions. */
   app.get('/api/me/home', async (req): Promise<HomeDTO> => {
     const u = await requireUser(req);
-    const mine = `(hp.user_id = $1 or ap.user_id = $1) and c.status in ('published','finished') and m.status <> 'cancelled'`;
+    const mine = `(hp.user_id = $1 or ap.user_id = $1) and c.status in ('published','finished') and m.status <> 'cancelled' and c.blocked_at is null`;
     const [upcoming, recent] = await Promise.all([
       q<MatchRow>(
         pool,
@@ -23,7 +23,7 @@ export async function meRoutes(app: App) {
     ]);
     const comps = await q<CompRow & { pid: string }>(
       pool,
-      `select c.*, p.id as pid from competitions c join participants p on p.competition_id = c.id and p.user_id = $1 where c.status = 'published'`,
+      `select c.*, p.id as pid from competitions c join participants p on p.competition_id = c.id and p.user_id = $1 where c.status = 'published' and c.blocked_at is null`,
       [u.id],
     );
     const positions: HomeDTO['positions'] = [];
@@ -43,7 +43,7 @@ export async function meRoutes(app: App) {
     const u = await requireUser(req);
     const rows = await q<MatchRow>(
       pool,
-      `${MATCH_SELECT} where (hp.user_id = $1 or ap.user_id = $1) and c.status in ('published','finished') and m.status <> 'cancelled'
+      `${MATCH_SELECT} where (hp.user_id = $1 or ap.user_id = $1) and c.status in ('published','finished') and m.status <> 'cancelled' and c.blocked_at is null
        order by m.scheduled_at nulls last`,
       [u.id],
     );
@@ -53,7 +53,7 @@ export async function meRoutes(app: App) {
   /** Tableau de bord organisateur. */
   app.get('/api/organizer/dashboard', async (req): Promise<DashboardDTO> => {
     const u = await requireUser(req);
-    const org = `c.organizer_id = $1 and c.status = 'published' and m.home_id is not null and m.away_id is not null`;
+    const org = `c.organizer_id = $1 and c.status = 'published' and m.home_id is not null and m.away_id is not null and c.blocked_at is null`;
     const [today, toEnter, conflicts, comps] = await Promise.all([
       q<MatchRow>(pool, `${MATCH_SELECT} where ${org} and m.scheduled_at between now() - interval '6 hours' and now() + interval '24 hours' order by m.scheduled_at`, [u.id]),
       q<MatchRow>(pool, `${MATCH_SELECT} where ${org} and m.status in ('scheduled','awaiting_result','postponed') and m.scheduled_at < now() order by m.scheduled_at`, [u.id]),

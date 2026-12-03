@@ -47,6 +47,7 @@ export function CompetitionRow({ c }: { c: CompetitionDTO }) {
               {STATUS[c.status].label}
             </Badge>
             {c.isOrganizer && <Badge tone="cyan">Organisateur</Badge>}
+            {c.blockedAt && <Badge tone="danger">Suspendue</Badge>}
           </div>
         </div>
         <ChevronRight size={18} className="shrink-0 text-muted" />

@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, CircleAlert, Minus, Plus, X, type LucideIcon } from 'lucide-react';
 
@@ -261,7 +262,7 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
           aria-selected={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            'flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold transition',
+            'flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 text-sm font-semibold whitespace-nowrap transition',
             value === o.value ? 'bg-card text-fg shadow-card' : 'text-muted hover:text-fg',
           )}
         >
@@ -306,7 +307,8 @@ export function Modal({ open, onClose, title, children, icon: Icon }: { open: bo
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
   if (!open) return null;
-  return (
+  // Rendue dans <body> : au-dessus de la barre de navigation, quel que soit le conteneur (animé ou non)
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
       <div
         role="dialog"
@@ -325,7 +327,8 @@ export function Modal({ open, onClose, title, children, icon: Icon }: { open: bo
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

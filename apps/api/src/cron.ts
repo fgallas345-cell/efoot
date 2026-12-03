@@ -40,7 +40,7 @@ const BASE = `
   join competitions c on c.id = m.competition_id
   join participants hp on hp.id = m.home_id
   join participants ap on ap.id = m.away_id
-  where c.status = 'published' and m.scheduled_at is not null`;
+  where c.status = 'published' and c.blocked_at is null and m.scheduled_at is not null`;
 
 export async function runCron(now = Date.now()): Promise<void> {
   const nowIso = new Date(now).toISOString();

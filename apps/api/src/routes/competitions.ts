@@ -72,7 +72,7 @@ export async function competitionRoutes(app: App) {
               (select p.id from participants p where p.competition_id = c.id and p.user_id = $1 limit 1) as my_participant_id
        from competitions c join users u on u.id = c.organizer_id
        where c.organizer_id = $1
-          or (c.status <> 'draft' and exists (select 1 from participants p where p.competition_id = c.id and p.user_id = $1))
+          or (c.status <> 'draft' and c.blocked_at is null and exists (select 1 from participants p where p.competition_id = c.id and p.user_id = $1))
        order by case c.status when 'published' then 0 when 'draft' then 1 else 2 end, c.created_at desc`,
       [u.id],
     );

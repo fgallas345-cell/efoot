@@ -114,6 +114,24 @@ Importer le dépôt ; `vercel.json` fixe déjà la commande de build et le dossi
 
 La clé publique ne donne accès à aucune table : RLS est activé sans politique et les droits des rôles `anon`/`authenticated` sont retirés. Elle sert uniquement à s'abonner aux canaux Realtime, qui ne transportent aucune donnée (seulement « cette compétition a changé »).
 
+## Back-office (administrateur)
+
+Accessible depuis **Profil → Back-office** (ou `/admin`), uniquement pour un compte administrateur, après saisie de son code :
+
+- **Vue d'ensemble** : utilisateurs, compétitions, matchs, résultats en attente.
+- **Utilisateurs** : recherche par pseudo ou numéro ; bloquer / débloquer (le compte perd sa session et ne peut plus se connecter), réinitialiser le code organisateur, nommer ou retirer un administrateur.
+- **Compétitions** : recherche ; suspendre / réactiver (invisible pour les joueurs, l'organisateur ne peut plus la modifier), supprimer définitivement.
+- **Résultats** : derniers résultats, résultats en attente, matchs à venir, toutes compétitions confondues.
+- **Journal** : toutes les actions, dont celles des administrateurs.
+
+Nommer le premier administrateur (SQL Editor) :
+
+```sql
+update users set is_admin = true where phone = '+225XXXXXXXXXX';  -- numéro au format international
+```
+
+Une mise à jour de la base se fait **avant** de pousser le code qui l'utilise : l'API est déployée automatiquement à chaque push.
+
 ## Limites connues
 
 - La limitation des tentatives de connexion est en mémoire, par instance (10 par minute et par IP) : sur Supabase, chaque instance de l'Edge Function compte séparément.

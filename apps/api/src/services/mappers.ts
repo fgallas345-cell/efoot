@@ -27,6 +27,8 @@ export interface CompRow {
   published_at: string | null;
   finished_at: string | null;
   participants_count?: number;
+  blocked_at?: string | null;
+  blocked_reason?: string | null;
 }
 
 export interface ParticipantRow {
@@ -107,6 +109,8 @@ export function toCompetition(r: CompRow): CompetitionDTO {
     publishedAt: r.published_at,
     finishedAt: r.finished_at,
     participantsCount: r.participants_count,
+    blockedAt: r.blocked_at ?? null,
+    blockedReason: r.blocked_reason ?? null,
   };
 }
 
@@ -213,5 +217,6 @@ export function matchSnapshot(r: MatchRow) {
 export type MatchSnapshot = ReturnType<typeof matchSnapshot>;
 
 /** SQL : la compétition c est lisible par l'utilisateur $n */
+/** Visible par l'utilisateur ; une compétition suspendue n'est visible que dans le back-office. */
 export const readableBy = (param: string) =>
-  `(c.visibility = 'public' or c.organizer_id = ${param} or exists (select 1 from participants rp where rp.competition_id = c.id and rp.user_id = ${param}))`;
+  `c.blocked_at is null and (c.visibility = 'public' or c.organizer_id = ${param} or exists (select 1 from participants rp where rp.competition_id = c.id and rp.user_id = ${param}))`;

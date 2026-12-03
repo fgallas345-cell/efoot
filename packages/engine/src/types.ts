@@ -19,6 +19,8 @@ export interface UserDTO {
   hasPin: boolean;
   pinOk: boolean;
   isOrganizer: boolean;
+  /** Accès au back-office */
+  isAdmin?: boolean;
 }
 
 export interface LoginResponse {
@@ -112,6 +114,9 @@ export interface CompetitionDTO {
   participantsCount?: number;
   isOrganizer?: boolean;
   myParticipantId?: string | null;
+  /** Suspendue par l'administrateur (invisible pour les joueurs) */
+  blockedAt?: string | null;
+  blockedReason?: string | null;
 }
 
 export interface CompetitionDetailDTO extends CompetitionDTO {
@@ -211,4 +216,59 @@ export interface ResultInput {
   awayPens?: number | null;
   screenshotUrl?: string | null;
   force?: boolean;
+}
+
+// ------------------------------------------------------------------ Back-office
+
+export interface AdminUserDTO {
+  id: string;
+  pseudo: string;
+  phone: string | null;
+  createdAt: string;
+  isAdmin: boolean;
+  hasPin: boolean;
+  deleted: boolean;
+  blockedAt: string | null;
+  blockedReason: string | null;
+  organized: number;
+  playing: number;
+}
+
+export interface AdminCompetitionDTO {
+  id: string;
+  slug: string;
+  name: string;
+  season: string | null;
+  format: Format;
+  status: CompetitionStatus;
+  visibility: Visibility;
+  organizerId: string;
+  organizerPseudo: string;
+  organizerPhone: string | null;
+  participantsCount: number;
+  matchesPlayed: number;
+  matchesTotal: number;
+  createdAt: string;
+  blockedAt: string | null;
+  blockedReason: string | null;
+}
+
+export interface AdminStatsDTO {
+  users: { total: number; blocked: number; last7d: number; admins: number };
+  competitions: { total: number; draft: number; published: number; finished: number; blocked: number };
+  matches: { played: number; upcoming: number; awaiting: number };
+  recentUsers: AdminUserDTO[];
+  recentCompetitions: AdminCompetitionDTO[];
+}
+
+export interface AdminAuditDTO {
+  id: number;
+  createdAt: string;
+  actorPseudo: string | null;
+  /** Compétition ou joueur concerné */
+  target: string | null;
+  competitionSlug: string | null;
+  entity: string;
+  entityId: string;
+  action: string;
 }

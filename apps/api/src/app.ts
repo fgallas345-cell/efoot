@@ -1,4 +1,5 @@
 import { createApp } from './http';
+import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { competitionRoutes } from './routes/competitions';
 import { matchRoutes } from './routes/matches';
@@ -13,5 +14,6 @@ export function buildApi() {
   matchRoutes(app);
   meRoutes(app);
   miscRoutes(app);
+  adminRoutes(app);
   return handle;
 }

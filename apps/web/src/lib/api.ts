@@ -3,6 +3,10 @@
  * Lors du passage à Supabase, seul ce fichier change (lectures PostgREST + Edge Functions).
  */
 import type {
+  AdminAuditDTO,
+  AdminCompetitionDTO,
+  AdminStatsDTO,
+  AdminUserDTO,
   AuditDTO,
   AwardDTO,
   BracketDTO,
@@ -154,4 +158,23 @@ export const Api = {
   pushKey: () => get<{ publicKey: string | null }>('/api/push/key'),
   pushSubscribe: (sub: PushSubscriptionJSON) => post('/api/push/subscribe', sub),
   pushUnsubscribe: (endpoint: string) => post('/api/push/unsubscribe', { endpoint }),
+};
+
+const qs = (p: Record<string, string | number | undefined>) =>
+  new URLSearchParams(Object.entries(p).filter(([, v]) => v !== undefined && v !== '') as [string, string][]).toString();
+
+/** Back-office (administrateur déverrouillé par son code). */
+export const AdminApi = {
+  stats: () => get<AdminStatsDTO>('/api/admin/stats'),
+  users: (q?: string, filter?: string, offset = 0) => get<AdminUserDTO[]>(`/api/admin/users?${qs({ q, filter, offset })}`),
+  blockUser: (id: string, reason?: string) => post(`/api/admin/users/${id}/block`, { reason }),
+  unblockUser: (id: string) => post(`/api/admin/users/${id}/unblock`),
+  resetPin: (id: string) => post(`/api/admin/users/${id}/reset-pin`),
+  setRole: (id: string, isAdmin: boolean) => post(`/api/admin/users/${id}/role`, { isAdmin }),
+  competitions: (q?: string, filter?: string, offset = 0) => get<AdminCompetitionDTO[]>(`/api/admin/competitions?${qs({ q, filter, offset })}`),
+  blockCompetition: (id: string, reason?: string) => post(`/api/admin/competitions/${id}/block`, { reason }),
+  unblockCompetition: (id: string) => post(`/api/admin/competitions/${id}/unblock`),
+  deleteCompetition: (id: string) => del(`/api/admin/competitions/${id}`),
+  matches: (filter?: string, q?: string, offset = 0) => get<MatchDTO[]>(`/api/admin/matches?${qs({ filter, q, offset })}`),
+  audit: (filter?: string, offset = 0) => get<AdminAuditDTO[]>(`/api/admin/audit?${qs({ filter, offset })}`),
 };

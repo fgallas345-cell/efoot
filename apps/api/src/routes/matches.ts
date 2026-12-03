@@ -54,7 +54,7 @@ export async function matchRoutes(app: App) {
           `${MATCH_SELECT}
            where m.status in ('played','forfeit')
              and ((hp.user_id = $1 and ap.user_id = $2) or (hp.user_id = $2 and ap.user_id = $1))
-             and ${user ? readableBy('$3') : "c.visibility = 'public'"}
+             and ${user ? readableBy('$3') : "c.visibility = 'public' and c.blocked_at is null"}
            order by m.scheduled_at desc`,
           user ? [home.user_id, away.user_id, user.id] : [home.user_id, away.user_id],
         );

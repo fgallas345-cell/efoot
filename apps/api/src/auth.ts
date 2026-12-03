@@ -21,6 +21,7 @@ export interface AuthUser {
   phone: string | null;
   hasPin: boolean;
   pinOk: boolean;
+  isAdmin: boolean;
 }
 
 const key = () => new TextEncoder().encode(env.jwtSecret);
@@ -59,9 +60,10 @@ export async function getUser(req: Req): Promise<AuthUser | null> {
   const claims = token ? await verifyToken(token) : null;
   let user: AuthUser | null = null;
   if (claims) {
-    const row = await one<{ id: string; pseudo: string; phone: string | null; pin_hash: string | null }>(
+    const row = await one<{ id: string; pseudo: string; phone: string | null; pin_hash: string | null; is_admin: boolean }>(
       pool,
-      'select id, pseudo, phone, pin_hash from users where id = $1 and deleted_at is null',
+      // un compte bloqué perd immédiatement sa session
+      'select id, pseudo, phone, pin_hash, is_admin from users where id = $1 and deleted_at is null and blocked_at is null',
       [claims.sub],
     );
     if (row) {
@@ -71,6 +73,7 @@ export async function getUser(req: Req): Promise<AuthUser | null> {
         phone: row.phone,
         hasPin: !!row.pin_hash,
         pinOk: !!row.pin_hash && !!claims.pin_until && claims.pin_until > Date.now(),
+        isAdmin: row.is_admin,
       };
     }
   }
@@ -89,6 +92,15 @@ export async function requirePinUser(req: Req): Promise<AuthUser> {
   const u = await requireUser(req);
   if (!u.hasPin) throw forbidden('Créez votre code organisateur pour continuer', 'pin_setup_required');
   if (!u.pinOk) throw forbidden('Saisissez votre code organisateur', 'pin_required');
+  return u;
+}
+
+/** Back-office : administrateur déverrouillé par son code. */
+export async function requireAdmin(req: Req): Promise<AuthUser> {
+  const u = await requireUser(req);
+  if (!u.isAdmin) throw forbidden('Accès réservé à l’administrateur');
+  if (!u.hasPin) throw forbidden('Créez votre code pour accéder au back-office', 'pin_setup_required');
+  if (!u.pinOk) throw forbidden('Saisissez votre code', 'pin_required');
   return u;
 }
 

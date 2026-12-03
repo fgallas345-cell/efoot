@@ -68,19 +68,24 @@ export interface Access {
 }
 
 export async function getAccess(db: Db, comp: CompRow, user: AuthUser | null): Promise<Access> {
+  // Compétition suspendue : lecture seule, et seulement pour l'administrateur
+  if (comp.blocked_at) return { canRead: !!user?.isAdmin, isOwner: false, participantId: null };
   const isOwner = !!user && comp.organizer_id === user.id;
   let participantId: string | null = null;
   if (user) {
     const p = await one<{ id: string }>(db, 'select id from participants where competition_id = $1 and user_id = $2 limit 1', [comp.id, user.id]);
     participantId = p?.id ?? null;
   }
-  const canRead = comp.visibility === 'public' || isOwner || (!!participantId && comp.status !== 'draft');
+  const canRead = comp.visibility === 'public' || isOwner || (!!participantId && comp.status !== 'draft') || !!user?.isAdmin;
   return { canRead, isOwner, participantId };
 }
 
 export async function assertReadable(db: Db, comp: CompRow, user: AuthUser | null): Promise<Access> {
   const a = await getAccess(db, comp, user);
-  if (!a.canRead) throw user ? forbidden('Compétition privée') : notFound('Compétition introuvable ou privée');
+  if (!a.canRead) {
+    if (comp.blocked_at) throw forbidden('Cette compétition a été suspendue par l’administrateur.', 'competition_blocked');
+    throw user ? forbidden('Compétition privée') : notFound('Compétition introuvable ou privée');
+  }
   return a;
 }
 

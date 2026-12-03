@@ -139,6 +139,19 @@ export default function Profile() {
         </Card>
       )}
 
+      {user?.isAdmin && (
+        <Link to="/admin" className="tile mt-7 flex items-center gap-3 rounded-3xl p-4 transition hover:border-accent/50">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-accent-soft text-accent-ink">
+            <ShieldCheck size={22} />
+          </span>
+          <span className="flex-1">
+            <span className="block font-semibold">Back-office</span>
+            <span className="block text-xs text-muted">Utilisateurs, compétitions, résultats, blocages</span>
+          </span>
+          <ChevronRight size={20} className="text-muted" />
+        </Link>
+      )}
+
       <SectionTitle icon={Bell}>Réglages</SectionTitle>
       <Card className="divide-y divide-line/70 py-1">
         <Toggle
